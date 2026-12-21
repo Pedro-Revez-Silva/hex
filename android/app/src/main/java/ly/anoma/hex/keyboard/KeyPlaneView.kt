@@ -153,6 +153,12 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     // The page the keys show; a change of shift alone relabels them in place, so a held shift key
     // stays mounted and its own finger-up ends a chord.
     private var current: KeyboardPage? = null
+    private var deferredPage: KeyboardPage? = null
+    private fun flushDeferredPage() {
+        val pending = deferredPage ?: return
+        deferredPage = null
+        showPage(pending)
+    }
     private val caseKeys = ArrayList<Pair<Char, KeyCap>>()
     private var shiftIcon: ImageView? = null
     // The Labs letter-symbol setting the keys were drawn with, so a change draws them when next shown.
@@ -270,6 +276,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             val typed = pressed && (searching || spaceGesture.up())
             if (typed) v.performClick()
             if (typed && !slid) spaceKey.typedOnLift()
+            flushDeferredPage()
         }
         spaceKey.setOnTouchListener { v, e ->
             when (e.actionMasked) {
@@ -283,6 +290,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                         removeCallbacks(holdSpace); val typing = v.isPressed && (searching || (cursorSlide == null && !spaceGesture.held))
                         v.isPressed = false; cursorSlide = null
                         if (typing) v.performClick()
+                        flushDeferredPage()
                     }
                     v.isPressed = true; cursorSlide = null; spaceGesture.down(x, y, e.eventTime)
                     spacePoint = KeyPoint((v.left + x).toDouble(), (bottom.top - rows.top + y).toDouble())
@@ -320,6 +328,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                         talkingSpace = false
                         if (DictationField.cancelledHoldFinishes(ime.isInputViewShown && isShown)) ime.finishSpeech() else ime.cancelSpeech()
                     }
+                    flushDeferredPage()
                 }
             }
             true
@@ -441,8 +450,14 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         // A changed Labs letter-symbol setting draws them again, so the next showing picks it up.
         if (shown != null && page.copy(shifted = shown.shifted, locked = shown.locked) == shown &&
             letterSymbols == letterSymbolsDrawn) {
+            deferredPage = null
             current = page; if (!page.symbols) relabel(page); return
         }
+        if (deleting || cursorSlide != null) {
+            deferredPage = page
+            return
+        }
+        deferredPage = null
         // Another kind of field in the same box (the app changed its type): the keys, not the emoji panel over them.
         if (emojiOpen && !searching) host.closeEmoji()
         current = page; letterSymbolsDrawn = letterSymbols
@@ -738,6 +753,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             }
             if (typing && pressed && slide == null) k.typedOnLift()
             deleting = false; deleteSlide = null
+            flushDeferredPage()
         }
         k.setOnTouchListener { v, e ->
             when (e.actionMasked) {
@@ -780,6 +796,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                     deletePointer = MotionEvent.INVALID_POINTER_ID
                     roll.up(v); removeCallbacks(repeatDelete); deleting = false; v.isPressed = false
                     deleteSlide?.select(0); deleteSlide = null
+                    flushDeferredPage()
                 }
             }
             true
@@ -1320,6 +1337,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         talkingSpace = false
         deleting = false
         deleteKey?.isPressed = false
+        deferredPage = null
         ime.engine.cancelShift()
     }
     override fun onDetachedFromWindow() { cancelGestures(); super.onDetachedFromWindow() }
