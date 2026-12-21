@@ -19,6 +19,7 @@ internal fun MultilingualTypingRows(
     openLanguages: () -> Unit,
 ) {
     val on = remember(revision) { typing.multilingualTyping }
+    val adapt = remember(revision) { typing.adaptKeyboardLayout }
     val selected = remember(revision, primary, systemLocales) {
         TypingLanguages.selected(typing.typingLanguagesSaved, primary, systemLocales)
     }
@@ -40,6 +41,15 @@ internal fun MultilingualTypingRows(
         action = openLanguages,
         noteLines = 2,
     )
+    Rule()
+    Toggle(
+        stringResource(R.string.adapt_keyboard_layout),
+        stringResource(R.string.adapt_keyboard_layout_detail),
+        adapt,
+        noteLines = Int.MAX_VALUE,
+    ) {
+        typing.adaptKeyboardLayout = it
+    }
 }
 
 @Composable

@@ -312,6 +312,8 @@
     <string name="multilingual_typing_detail">在同一键盘布局上同时使用最多三种输入词典。Hex 会根据当前段落中的词语自动识别语言，并在空行后重置。</string>
     <string name="typing_languages">输入语言</string>
     <string name="typing_languages_detail">选择最多 %1$d 种无需切换键盘即可输入的语言。你选择的键盘布局保持不变。</string>
+    <string name="adapt_keyboard_layout">自动适配键盘布局</string>
+    <string name="adapt_keyboard_layout_detail">在词与词之间根据识别到的段落语言切换按键布局和长按重音符号，空行后恢复默认布局。</string>
     <string name="key_click_volume">按键音量</string>
     <string name="key_click_volume_detail">按你设定的音量播放按键音，而不是手机的默认音量。仍遵循触摸提示音设置</string>
     <string name="key_click_volume_percent">%1$d%%</string>

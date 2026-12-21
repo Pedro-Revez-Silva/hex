@@ -329,6 +329,8 @@
     <string name="multilingual_typing_detail">Использует до трёх словарей одновременно на одной раскладке. Hex определяет язык по словам текущего абзаца и сбрасывает его после пустой строки.</string>
     <string name="typing_languages">Языки ввода</string>
     <string name="typing_languages_detail">Выберите до %1$d языков для ввода без переключения клавиатуры. Выбранная раскладка останется прежней.</string>
+    <string name="adapt_keyboard_layout">Адаптировать раскладку</string>
+    <string name="adapt_keyboard_layout_detail">Переключает раскладку клавиш и удерживаемые диакритики между словами под определённый язык абзаца и возвращает раскладку по умолчанию после пустой строки.</string>
     <string name="key_click_volume">Громкость щелчка клавиш</string>
     <string name="key_click_volume_detail">Воспроизводит щелчок клавиш с заданной вами громкостью вместо громкости телефона. Учитывает звуки при касании</string>
     <string name="key_click_volume_percent">%1$d%%</string>

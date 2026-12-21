@@ -174,6 +174,7 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.SWIFTKEY_LAYOUT) engine.swiftKeyLayoutChanged()
         if (key == TypingPreferences.COMPACT_GERMAN) engine.compactGermanChanged()
         if (key == TypingPreferences.HUNGARIAN_QWERTY) engine.hungarianQwertyChanged()
+        if (key == TypingPreferences.ADAPT_KEYBOARD_LAYOUT) engine.adaptKeyboardLayoutChanged()
         // Labs › Keyboard › Arabic layout: turning it on or off draws العربية's keys, or the layout it falls back to.
         if (key == TypingPreferences.ARABIC_LAYOUT || key == TypingPreferences.KOREAN_LAYOUT ||
             key == TypingPreferences.MULTILINGUAL_TYPING || key == TypingPreferences.TYPING_LANGUAGES) engine.configureTyping()

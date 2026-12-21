@@ -79,8 +79,8 @@ class MultilingualKeyboardEngineTest {
             cursor = start.coerceIn(0, text.length)
             return true
         }
-        override fun performEditorAction(id: Int) = true
-        override fun defaultEditorAction() = true
+        override fun performEditorAction(id: Int) = false
+        override fun defaultEditorAction() = false
         override fun sendKey(code: Int) {}
     }
 
@@ -92,10 +92,15 @@ class MultilingualKeyboardEngineTest {
         }
     }, 39.5, 56.0)
 
-    private fun engine(editor: FakeEditor, activeLanguages: () -> List<String>): Pair<KeyboardEngine, ArrayList<List<Suggestion>>> {
-        val prefs = TypingPreferences(MemoryPrefs())
+    private fun engine(
+        editor: FakeEditor,
+        adaptLayout: Boolean = false,
+        activeLanguages: () -> List<String>,
+    ): Triple<KeyboardEngine, ArrayList<List<Suggestion>>, ArrayList<KeyboardPage>> {
+        val prefs = TypingPreferences(MemoryPrefs()).apply { adaptKeyboardLayout = adaptLayout }
         val models = File("src/main/assets/typing")
         val shown = ArrayList<List<Suggestion>>()
+        val pages = ArrayList<KeyboardPage>()
         val eng = KeyboardEngine(
             target = editor,
             feedback = prefs,
@@ -107,7 +112,7 @@ class MultilingualKeyboardEngineTest {
             typingLanguages = activeLanguages,
         )
         eng.surface = object : KeyboardSurface {
-            override fun showPage(page: KeyboardPage) {}
+            override fun showPage(page: KeyboardPage) { pages.add(page) }
             override fun suggestions(items: List<Suggestion>) { shown.add(items) }
             override fun shown(slots: List<Suggestion?>) { shown.add(slots.filterNotNull()) }
             override fun undoDictation(available: Boolean) {}
@@ -119,7 +124,7 @@ class MultilingualKeyboardEngineTest {
         }
         eng.startInput(info)
         eng.configureTyping()
-        return eng to shown
+        return Triple(eng, shown, pages)
     }
 
     private fun KeyboardEngine.typeToken(word: String) {
@@ -131,7 +136,7 @@ class MultilingualKeyboardEngineTest {
 
     @Test fun keyboardEngineSwitchesAutomaticallyBetweenPortugueseAndEnglishAcrossBlankLine() {
         val editor = FakeEditor()
-        val (eng, _) = engine(editor) { listOf("en", "pt") }
+        val (eng, _, _) = engine(editor) { listOf("en", "pt") }
 
         for (w in listOf("bom", "dia", "voce", "nao", "vai", "amanha")) {
             eng.typeToken(w)
@@ -152,7 +157,7 @@ class MultilingualKeyboardEngineTest {
 
     @Test fun undoAfterMultilingualAutocorrectionRestoresOriginalTypedWord() {
         val editor = FakeEditor()
-        val (eng, _) = engine(editor) { listOf("en", "pt") }
+        val (eng, _, _) = engine(editor) { listOf("en", "pt") }
 
         eng.typeToken("bom")
         eng.space()
@@ -166,10 +171,46 @@ class MultilingualKeyboardEngineTest {
 
     @Test fun labOffKeepsSingleLanguageBehavior() {
         val editor = FakeEditor()
-        val (eng, _) = engine(editor) { emptyList() }
+        val (eng, _, _) = engine(editor) { emptyList() }
 
         eng.typeToken("voce")
         eng.space()
         assertTrue("Single-language English does not restore Portuguese accent: ${editor.text}", !editor.text.toString().contains("você"))
+    }
+
+    @Test fun adaptKeyboardLayoutSwitchesBetweenGermanAndEnglishAutomatically() {
+        val editor = FakeEditor()
+        val (eng, _, pages) = engine(editor, adaptLayout = true) { listOf("en", "de") }
+        assertEquals(Spoken.English, pages.last().language)
+
+        eng.typeToken("ich")
+        eng.space()
+        assertEquals(Spoken.German, pages.last().language)
+
+        eng.enter()
+        eng.enter()
+        assertEquals(Spoken.English, pages.last().language)
+
+        eng.typeToken("danke")
+        eng.space()
+        assertEquals(Spoken.German, pages.last().language)
+
+        eng.typeToken("hello")
+        eng.space()
+        eng.typeToken("tomorrow")
+        eng.space()
+        assertEquals("text=${editor.text}", Spoken.English, pages.last().language)
+    }
+
+    @Test fun adaptKeyboardLayoutOffKeepsBaseLayout() {
+        val editor = FakeEditor()
+        val (eng, _, pages) = engine(editor, adaptLayout = false) { listOf("en", "de") }
+        assertEquals(Spoken.English, pages.last().language)
+
+        eng.typeToken("ich")
+        eng.space()
+        eng.typeToken("danke")
+        eng.space()
+        assertEquals(Spoken.English, pages.last().language)
     }
 }

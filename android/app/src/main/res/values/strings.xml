@@ -343,6 +343,8 @@
     <string name="multilingual_typing_detail">Use up to three typing dictionaries together on one keyboard layout. Hex detects the language from the words in your current paragraph and resets after a blank line.</string>
     <string name="typing_languages">Typing languages</string>
     <string name="typing_languages_detail">Choose up to %1$d languages to type in without switching keyboards. Your chosen keyboard layout stays the same.</string>
+    <string name="adapt_keyboard_layout">Adapt keyboard layout</string>
+    <string name="adapt_keyboard_layout_detail">Switches the key layout and held accents between words to match the detected paragraph language, and returns to your default layout after a blank line.</string>
     <string name="key_click_volume">Key click volume</string>
     <string name="key_click_volume_detail">Plays the key click at the level you set instead of the phone’s. Follows Touch sounds</string>
     <string name="key_click_volume_percent">%1$d%%</string>

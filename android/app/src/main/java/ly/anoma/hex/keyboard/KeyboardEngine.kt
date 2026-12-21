@@ -74,6 +74,7 @@ internal class KeyboardEngine(
     private val models = HashMap<String, SpatialDecoder>()
     private var word: TypingWord? = null
     private var multilingual: MultilingualWord? = null
+    private var adaptedLayout: Spoken? = null
     private var editor: EditorInfo? = null
     // Whether the field reads words at all (suggestions, next words, swipes, tap correction) and whether it
     // also autocorrects on space and punctuation: a field asking for no suggestions keeps the words, not the fix.
@@ -274,7 +275,7 @@ internal class KeyboardEngine(
         exactField = field.exact
         keyEventEditor = field.keyEvents
         learnsTyping = field.learns
-        resetTyping(); word = null; multilingual = null; clearSpaces(); forgetSwipe(); toldSwipe = false
+        resetTyping(); word = null; multilingual = null; adaptedLayout = null; clearSpaces(); forgetSwipe(); toldSwipe = false
         adaptive = adaptiveTouch(); adaptive?.beginSession()
         fast = fastTaps()
         pad = Pad.of(attribute.inputType)
@@ -295,6 +296,7 @@ internal class KeyboardEngine(
                     pendingCarets.clear()
                 } else if (newSelStart != newSelEnd || oldSelStart == expectedCaret) {
                     adaptive?.forget(); resetTyping(); showStrip(emptyList())
+                    if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols) updateAdaptedLayout(before())
                 } else {
                     val idx = pendingCarets.indexOf(newSelStart)
                     if (idx >= 0) {
@@ -309,12 +311,15 @@ internal class KeyboardEngine(
                         }
                         if (!matchesHost) {
                             adaptive?.forget(); resetTyping(); showStrip(emptyList())
+                            if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols) updateAdaptedLayout(before())
                         } else {
                             expectedCaret = newSelStart
                             pendingCarets.clear()
                         }
                     }
                 }
+            } else if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols && newSelStart == newSelEnd) {
+                updateAdaptedLayout(before())
             }
             // The cursor left the word a swipe typed (or the place delete took it back from): its strip goes.
             val s = swiped; val back = takenBack
@@ -337,6 +342,7 @@ internal class KeyboardEngine(
     /** Labs › Keyboard › Compact German layout changed: German's keys redraw with or without their umlaut keys. */
     fun compactGermanChanged() { showPlane() }
     fun hungarianQwertyChanged() { showPlane() }
+    fun adaptKeyboardLayoutChanged() { updateAdaptedLayout(if (secure) null else before()) }
 
     /** The local currency changed (Labs › Keyboard › Local currency): the ?123 page and d's held symbol
      * redraw with the phone's own. */
@@ -423,10 +429,24 @@ internal class KeyboardEngine(
         shift.auto(capsWanted())
         if (force || was != shift.uppercase) showPlane()
     }
+    private fun effectiveLayout(): Spoken = adaptedLayout ?: layoutLanguage()
+
+    private fun updateAdaptedLayout(before: String?) {
+        val m = multilingual
+        val next = if (feedback.adaptKeyboardLayout && m != null && before != null) {
+            val est = m.estimateFor(before)
+            if (est.leadingIndex in m.words.indices) {
+                Spoken.matching(m.words[est.leadingIndex].decoder.model.language)
+            } else null
+        } else null
+        if (next != adaptedLayout) {
+            adaptedLayout = next
+            showPlane()
+        }
+    }
+
     private fun showPlane() {
-        // A number, phone or date pad never draws a currency, so it never reads the phone's. The letters
-        // page reads it for d's held symbol, as the ?123 page does for its $.
-        surface?.showPage(KeyboardPage(layoutLanguage(), symbols, more, shift.uppercase, shift.locked, EnterKey.from(editor),
+        surface?.showPage(KeyboardPage(effectiveLayout(), symbols, more, shift.uppercase, shift.locked, EnterKey.from(editor),
             FieldKind.of(editor?.inputType ?: 0), pad, feedback.numberRow,
             if (feedback.localCurrency && pad == null) LocalCurrency.local() else null, feedback.swiftKeyLayout,
             feedback.compactGerman, feedback.hungarianQwerty))
@@ -572,13 +592,19 @@ internal class KeyboardEngine(
                     val loaded = multiLangs.map { buildTypingWord(it, standIn = false) }
                     multilingual = MultilingualWord(loaded)
                     word = loaded[0]
+                    adaptedLayout = if (feedback.adaptKeyboardLayout && !secure) {
+                        val est = multilingual!!.estimateFor(before())
+                        if (est.leadingIndex in loaded.indices) Spoken.matching(loaded[est.leadingIndex].decoder.model.language) else null
+                    } else null
                 } catch (_: java.io.IOException) {
                     multilingual = null
                     word = null
+                    adaptedLayout = null
                 }
             } else {
                 multilingual = null
                 word = null
+                adaptedLayout = null
             }
             showPlane()
             showSuggestions(word)
@@ -595,6 +621,7 @@ internal class KeyboardEngine(
         }
         resetTyping()
         multilingual = null
+        adaptedLayout = null
         word = if (wordField && !literalLayout) {
             try {
                 buildTypingWord(language, standIn)
@@ -673,6 +700,7 @@ internal class KeyboardEngine(
      * Keyboard tools on leaves the strip's line to the tools instead of sentence starters, and so does a
      * sentence's end with Labs › Keyboard › Keyboard tools between words on too. */
     private fun showPredictions(before: String?) {
+        if (!symbols) updateAdaptedLayout(before)
         val w = word
         showStrip(if (w != null && before != null && !symbols && canEndWord() &&
             !KeyboardTools.showsInEmptyField(feedback.keyboardTools, before) { afterOnce() } &&
@@ -1299,7 +1327,7 @@ internal class KeyboardEngine(
         tracker.finish(); main?.removeCallbacks(checkDictation)
         adaptive?.forget(); adaptive?.save()
         shift.reset()
-        edited(); resetTyping(); clearSpaces(); word = null; multilingual = null; showStrip(emptyList())
+        edited(); resetTyping(); clearSpaces(); word = null; multilingual = null; adaptedLayout = null; showStrip(emptyList())
     }
 
     /** Dictated text with only the separators missing at the cursor; mid-sentence its first word loses
@@ -1476,7 +1504,9 @@ internal class KeyboardEngine(
         clearSpaces(); resetTyping()
         if (!commitToTarget(inserted)) return
         swiped = Swiped(text, alternatives); takenBack = null
-        swipeAnchor = advanceBefore(b, 0, inserted)
+        val after = advanceBefore(b, 0, inserted)
+        swipeAnchor = after
+        updateAdaptedLayout(after)
         showStrip(alternatives.map { Suggestion(it, Suggestion.Kind.Word) })
         inputDone()
     }

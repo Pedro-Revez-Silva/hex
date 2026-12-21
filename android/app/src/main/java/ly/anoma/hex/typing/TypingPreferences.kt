@@ -361,6 +361,9 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var typingLanguagesSaved: String?
         get() = prefs.getString(TYPING_LANGUAGES, null)
         set(value) { prefs.edit().putString(TYPING_LANGUAGES, value).apply() }
+    var adaptKeyboardLayout: Boolean
+        get() = prefs.getBoolean(ADAPT_KEYBOARD_LAYOUT, false)
+        set(value) { prefs.edit().putBoolean(ADAPT_KEYBOARD_LAYOUT, value).apply() }
 
     // Remember only explicit rejection of this exact pair in this language; never save typed text.
     private fun pair(language: String, original: String, replacement: String): String {
@@ -442,5 +445,6 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val TEST_KEYBOARD_ON_HOME = "testKeyboardOnHome"
         const val MULTILINGUAL_TYPING = "multilingualTyping"
         const val TYPING_LANGUAGES = "typingLanguages"
+        const val ADAPT_KEYBOARD_LAYOUT = "adaptKeyboardLayout"
     }
 }

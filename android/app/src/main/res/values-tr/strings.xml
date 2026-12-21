@@ -317,6 +317,8 @@
     <string name="multilingual_typing_detail">Tek bir klavye düzeninde en fazla üç yazma sözlüğünü birlikte kullanır. Hex, geçerli paragraftaki sözcüklerden dili algılar ve boş satırdan sonra sıfırlar.</string>
     <string name="typing_languages">Yazma dilleri</string>
     <string name="typing_languages_detail">Klavye değiştirmeden yazmak için en fazla %1$d dil seçin. Seçtiğiniz klavye düzeni aynı kalır.</string>
+    <string name="adapt_keyboard_layout">Klavye düzenini uyarla</string>
+    <string name="adapt_keyboard_layout_detail">Algılanan paragraf diline uyacak şekilde sözcükler arasında tuş düzenini ve basılı tutulan aksanları değiştirir, boş satırdan sonra varsayılan düzene döner.</string>
     <string name="key_click_volume">Tuş tıklama ses düzeyi</string>
     <string name="key_click_volume_detail">Tuş tıklamasını telefonunkinin yerine sizin ayarladığınız düzeyde çalar. Dokunma seslerini izler</string>
     <string name="key_click_volume_percent">%%%1$d</string>
