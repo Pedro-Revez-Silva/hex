@@ -69,9 +69,9 @@ private enum class Page(val title: Int) {
     Feedback(R.string.feedback_send_feedback), Diagnostics(R.string.diagnostics),
     Replacements(R.string.words_replacements), WordsFile(R.string.words_file), KeyColors(R.string.key_color),
     HoldDelays(R.string.hold_delay), Holds(R.string.hold_space), Sounds(R.string.dictation_sound),
-    HardwareShortcuts(R.string.hardware_shortcut);
+    HardwareShortcuts(R.string.hardware_shortcut), TypingLanguages(R.string.typing_languages);
     val parent get() = when (this) {
-        Diagnostics, KeyColors, HoldDelays, Holds, Sounds, HardwareShortcuts -> Labs
+        Diagnostics, KeyColors, HoldDelays, Holds, Sounds, HardwareShortcuts, TypingLanguages -> Labs
         Language, Styles, Replacements, WordsFile -> Dictation
         Layout, Height -> Keyboard
         Policy, Licences -> Privacy
@@ -648,6 +648,10 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             Label(stringResource(R.string.labs_keyboard), muted = true, size = 14,
                                 mod = Modifier.padding(start = 16.dp))
                             Card {
+                                val phoneLocales = remember(revision, LocalConfiguration.current) { systemLocales(context).map { it.language } }
+                                val primaryTyping = remember(revision, LocalConfiguration.current) { typingLayout(selectedLayout, automatic) }
+                                MultilingualTypingRows(typing, revision, primaryTyping, phoneLocales) { open(Page.TypingLanguages) }
+                                Rule()
                                 HardwareKeyboardRows(typing, revision) { open(Page.HardwareShortcuts) }
                                 Rule()
                                 Toggle(stringResource(R.string.letter_symbols), stringResource(R.string.letter_symbols_detail),
@@ -880,6 +884,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     }
                     Page.Sounds -> SoundSetPage(soundSet) { speech.soundSet = it }
                     Page.HardwareShortcuts -> HardwareShortcutPage(typing, revision) { open(Page.Labs) }
+                    Page.TypingLanguages -> {
+                        val phoneLocales = remember(revision, LocalConfiguration.current) { systemLocales(context).map { it.language } }
+                        val primaryTyping = remember(revision, LocalConfiguration.current) { typingLayout(selectedLayout, automatic) }
+                        TypingLanguagesPage(typing, revision, primaryTyping, phoneLocales)
+                    }
                     Page.Styles -> Card {
                         Style.entries.forEachIndexed { i, it ->
                             if (i != 0) Rule()

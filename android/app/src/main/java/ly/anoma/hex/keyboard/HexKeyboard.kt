@@ -59,6 +59,7 @@ import ly.anoma.hex.speech.SpeechPreferences
 import ly.anoma.hex.speech.Spoken
 import ly.anoma.hex.speech.keepAwake
 import ly.anoma.hex.speech.swipeUnreadableIn
+import ly.anoma.hex.speech.systemLocales
 import ly.anoma.hex.speech.typingLayout
 import ly.anoma.hex.typing.AdaptiveTouchStore
 import ly.anoma.hex.typing.FastTaps
@@ -66,6 +67,7 @@ import ly.anoma.hex.typing.ImportedWords
 import ly.anoma.hex.typing.PersonalDictionary
 import ly.anoma.hex.typing.PersonalWords
 import ly.anoma.hex.typing.SpatialDecoder
+import ly.anoma.hex.typing.TypingLanguages
 import ly.anoma.hex.typing.TypingModel
 import ly.anoma.hex.typing.TypingPreferences
 import ly.anoma.hex.updates.Updates
@@ -132,6 +134,13 @@ class HexKeyboard : InputMethodService() {
      * without one: English keys and accents, but no English next words or autocorrections for its text. A pinned
      * العربية or 한국어 reads like Русский: no model of its own, and nothing English in its place. */
     internal val typingLanguage get() = typingLayout(feedback.pinnedLayout, preferences.spoken)?.layoutCode
+    internal val activeTypingLanguages: List<String>
+        get() = TypingLanguages.active(
+            enabled = feedback.multilingualTyping,
+            saved = feedback.typingLanguagesSaved,
+            primary = typingLayout(feedback.pinnedLayout, preferences.spoken) ?: layoutLanguage.takeIf { it.hasModel },
+            systemLocales = systemLocales(this).map { it.language },
+        ).map { it.layoutCode }
     // Android's personal dictionary is read off the main thread, and again whenever it changes.
     private val words = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, LinkedBlockingQueue(),
         { Thread(it, "Hex personal words") }, ThreadPoolExecutor.DiscardPolicy())
@@ -153,7 +162,8 @@ class HexKeyboard : InputMethodService() {
             adaptiveTouch = { if (feedback.adaptiveTouch) AdaptiveTouchStore.get(this) else null },
             fastTaps = { if (feedback.fastTaps) FastTaps(feedback.fastTapsGain) { feedback.fastTapsGain = it } else null },
             swipeUnavailable = ::swipeUnavailable,
-            learnWord = ::learnWord)
+            learnWord = ::learnWord,
+            typingLanguages = { activeTypingLanguages })
     }
     /** Labs › Keyboard › Emoji search's index, read the first time a search opens. */
     internal val emojiSearchIndex by lazy { EmojiSearchIndex(assets, words) }
@@ -165,7 +175,8 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.COMPACT_GERMAN) engine.compactGermanChanged()
         if (key == TypingPreferences.HUNGARIAN_QWERTY) engine.hungarianQwertyChanged()
         // Labs › Keyboard › Arabic layout: turning it on or off draws العربية's keys, or the layout it falls back to.
-        if (key == TypingPreferences.ARABIC_LAYOUT || key == TypingPreferences.KOREAN_LAYOUT) engine.configureTyping()
+        if (key == TypingPreferences.ARABIC_LAYOUT || key == TypingPreferences.KOREAN_LAYOUT ||
+            key == TypingPreferences.MULTILINGUAL_TYPING || key == TypingPreferences.TYPING_LANGUAGES) engine.configureTyping()
         if (key == TypingPreferences.LOCAL_CURRENCY) engine.localCurrencyChanged()
         if (key == TypingPreferences.EMOJI_SUGGESTIONS) engine.emojiSuggestionsChanged()
         if (key == TypingPreferences.KEYBOARD_TOOLS) { engine.keyboardToolsChanged(); watchClipboard() }

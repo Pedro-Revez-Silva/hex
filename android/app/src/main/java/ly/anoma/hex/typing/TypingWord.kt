@@ -591,6 +591,119 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
     }
 
     /** Whether a dictionary has this spelling: the model's words, its spellings list, its shorthand or your own words. */
+    internal fun contextBefore(): String = before
+    internal fun previousToken(): String? = previousText
+    internal fun previousWordIndex(): Int = previous
+    internal fun hasInModel(spelling: String): Boolean = model.index(lookup(spelling.lowercase(Locale.ROOT))) >= 0
+    internal fun isBlockedWord(spelling: String): Boolean = blocked(spelling)
+    internal fun hasOwnWord(spelling: String): Boolean = (decoder.personal?.index(lookup(spelling.lowercase(Locale.ROOT))) ?: -1) >= 0
+    internal fun isProtectedToken(): Boolean = protected()
+    internal fun isAllCapsToken(): Boolean = token.length >= 2 && token.all { it.isUpperCase() }
+    internal fun isLiteralOnly(): Boolean = literalOnly
+    internal fun isPhysical(): Boolean = physical
+    internal fun comparableLiteralCost(): Double =
+        decoder.literalComparable(lookup(token.lowercase(Locale.ROOT)), if (spatial && !literalOnly) taps else emptyList(), previous)
+    internal fun spatialDecision(): SpatialDecoder.Decision? =
+        if (spatial && !literalOnly && !physical && taps.size == token.length && token.length in 2..MAX_LENGTH && !protected()) decision() else null
+    internal fun comparableFixCost(replacement: String): Double {
+        val lower = lookup(replacement.lowercase(Locale.ROOT))
+        val dec = spatialDecision()
+        dec?.readings?.firstOrNull { it.text.equals(lower, ignoreCase = true) }?.let { return it.comparable }
+        if (model.language == "en" && englishFixes[lookup(token.lowercase(Locale.ROOT))]?.equals(lower, ignoreCase = true) == true) {
+            val idx = model.index(lower)
+            val lm = if (idx >= 0) model.languageCost(previous, idx) else 7.0
+            return SpatialDecoder.ACCENT_COST + SpatialDecoder.CROSS_LM_WEIGHT * lm
+        }
+        if (' ' !in lower) {
+            val idx = model.index(lower)
+            if (idx >= 0) {
+                val baseLm = model.languageCost(previous, idx)
+                val typedLower = lookup(token.lowercase(Locale.ROOT))
+                val edit = if (SpatialDecoder.foldAccents(lower) == SpatialDecoder.foldAccents(typedLower)) SpatialDecoder.ACCENT_COST
+                else if (lower == typedLower) 0.0
+                else SpatialDecoder.EDIT_COST
+                return edit + SpatialDecoder.CROSS_LM_WEIGHT * baseLm
+            }
+        }
+        return Double.POSITIVE_INFINITY
+    }
+    internal fun isAbbreviation(word: String): Boolean = word.lowercase(Locale.ROOT) in abbreviations
+    internal fun accentOnlyRevision(word: String, prevWord: String?): String? {
+        val lower = lookup(word.lowercase(Locale.ROOT))
+        if (lower.length < 2 || '\'' in lower || SpatialDecoder.foldAccents(lower) != lower) return null
+        if (model.index(lower) >= 0 || model.known(lower)) return null
+        val prevIdx = model.context(prevWord.orEmpty())
+        val candidates = ArrayList<Pair<Int, Double>>()
+        val prefix = lower.take(1)
+        val firstCode = model.code(prefix[0])
+        if (firstCode == 0) return null
+        for (code in 1..model.alphabet) {
+            if (model.bases[code] != firstCode) continue
+            val lo = model.bound(0, model.words, 0, code)
+            val hi = model.bound(lo, model.words, 0, code + 1)
+            for (i in lo until hi) {
+                if (model.length(i) != lower.length) continue
+                val text = model.text(i)
+                if (text != lower && SpatialDecoder.foldAccents(text) == lower && !model.neverSuggest.blocks(i, suggestSwearWords, prevIdx)) {
+                    candidates.add(i to model.languageCost(prevIdx, i))
+                }
+            }
+        }
+        val best = candidates.minByOrNull { it.second } ?: return null
+        val wordText = model.text(best.first)
+        if (best.second > 13.0) return null
+        val casedWord = matchCase(word, wordText)
+        return if (addsCapitals || word.first().isUpperCase()) casedWord else casedWord.lowercase(Locale.ROOT).takeIf { it != word }
+    }
+    internal fun englishSureRevision(word: String, prevWord: String?): String? {
+        if (model.language != "en") return null
+        val lower = lookup(word.lowercase(Locale.ROOT))
+        val fixed = englishFixes[lower] ?: return null
+        if (model.neverSuggest.blocks(fixed.lowercase(Locale.ROOT), suggestSwearWords, model.context(prevWord.orEmpty()))) return null
+        val casedWord = matchCase(word, fixed)
+        return if (addsCapitals || word.first().isUpperCase() || fixed.first().isUpperCase()) casedWord
+        else casedWord.lowercase(Locale.ROOT).takeIf { it != word }
+    }
+    internal fun reviseWordBefore(word: String, next: String): String? = revision(word, next)
+    internal fun finishedBefore(): Pair<String, String>? = finished?.let { it.text to it.typed }
+    internal fun mergeWithPrevious(blocked: (String, String) -> Boolean, commit: (String) -> String): Correction? {
+        val word = finished ?: return null
+        if (standIn || token.isEmpty() || word.taps == null || word.space == null || !spatial || literalOnly || drawn.size != token.length) return null
+        if (listOf(word.typed, token).any { it.lowercase(Locale.ROOT) in shorthand || decoder.personal?.owns(it) == true }) return null
+        val prev = previousWord(before.dropLast(word.text.length + 1)).takeIf { it.isNotEmpty() }
+        val merged = decoder.merge(word.typed.lowercase(Locale.ROOT), word.taps, word.space, word.reach, token.lowercase(Locale.ROOT), drawn,
+            model.context(prev.orEmpty()), knows(word.typed), knows(token), suggestSwearWords) ?: return null
+        val joined = Correction(word.text + " " + token, matchCase(word.typed, merged))
+        return joined.takeUnless { blocked(it.original, commit(it.replacement)) }
+    }
+    internal fun finishRemember(result: Correction?, space: KeyPoint?, grid: KeyGrid?) {
+        finished = null; pending = null
+        remember(result, space, grid)
+    }
+    internal fun clearFinishedState() { finished = null; pending = null }
+    internal fun formatCased(text: String): String = shown(text)
+    internal fun rawCompletions(limit: Int = 3): List<Pair<String, Double>> {
+        if (standIn || token.isEmpty()) return emptyList()
+        val lower = lookup(token.lowercase(Locale.ROOT))
+        val out = ArrayList<Pair<String, Double>>()
+        if (token.length <= 3) {
+            for (idx in model.completionsAfter(lower, previous, suggestSwearWords)) {
+                val text = shown(model.text(idx))
+                if (!text.equals(token, ignoreCase = true) && !blocked(text)) {
+                    out.add(text to SpatialDecoder.CROSS_LM_WEIGHT * model.languageCost(previous, idx))
+                }
+            }
+        }
+        for (idx in model.completions(lower, suggestSwearWords, previous)) {
+            val text = shown(model.text(idx))
+            if (!text.equals(token, ignoreCase = true) && !blocked(text) && out.none { it.first.equals(text, ignoreCase = true) }) {
+                out.add(text to SpatialDecoder.CROSS_LM_WEIGHT * model.languageCost(previous, idx))
+            }
+            if (out.size >= limit + 2) break
+        }
+        return out
+    }
+
     fun knows(spelling: String) = lookup(spelling.lowercase()).let {
         model.index(it) >= 0 || model.known(it) || it in shorthand || (decoder.personal?.index(it) ?: -1) >= 0
     }

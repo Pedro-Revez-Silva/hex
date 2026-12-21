@@ -313,6 +313,10 @@
     <string name="recent_languages_first_detail">Hex menüsünde en son seçtiğiniz dilleri Otomatik’ten sonra en üstte listeler</string>
     <string name="silent_keys">Sessiz tuşlar</string>
     <string name="silent_keys_detail">Tuşlar tıklamaz. Titreşim ve dikte sesleri kalır</string>
+    <string name="multilingual_typing">Çok dilli yazma</string>
+    <string name="multilingual_typing_detail">Tek bir klavye düzeninde en fazla üç yazma sözlüğünü birlikte kullanır. Hex, geçerli paragraftaki sözcüklerden dili algılar ve boş satırdan sonra sıfırlar.</string>
+    <string name="typing_languages">Yazma dilleri</string>
+    <string name="typing_languages_detail">Klavye değiştirmeden yazmak için en fazla %1$d dil seçin. Seçtiğiniz klavye düzeni aynı kalır.</string>
     <string name="key_click_volume">Tuş tıklama ses düzeyi</string>
     <string name="key_click_volume_detail">Tuş tıklamasını telefonunkinin yerine sizin ayarladığınız düzeyde çalar. Dokunma seslerini izler</string>
     <string name="key_click_volume_percent">%%%1$d</string>
