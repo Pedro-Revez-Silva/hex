@@ -296,7 +296,7 @@ internal class KeyboardEngine(
                     pendingCarets.clear()
                 } else if (newSelStart != newSelEnd || oldSelStart == expectedCaret) {
                     adaptive?.forget(); resetTyping(); showStrip(emptyList())
-                    if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols) updateAdaptedLayout(before())
+                    if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols) updateAdaptedLayout(readableBefore(newSelStart))
                 } else {
                     val idx = pendingCarets.indexOf(newSelStart)
                     if (idx >= 0) {
@@ -311,7 +311,7 @@ internal class KeyboardEngine(
                         }
                         if (!matchesHost) {
                             adaptive?.forget(); resetTyping(); showStrip(emptyList())
-                            if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols) updateAdaptedLayout(before())
+                            if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols) updateAdaptedLayout(readableBefore(newSelStart))
                         } else {
                             expectedCaret = newSelStart
                             pendingCarets.clear()
@@ -319,7 +319,7 @@ internal class KeyboardEngine(
                     }
                 }
             } else if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols && newSelStart == newSelEnd) {
-                updateAdaptedLayout(before())
+                updateAdaptedLayout(readableBefore(newSelStart))
             }
             // The cursor left the word a swipe typed (or the place delete took it back from): its strip goes.
             val s = swiped; val back = takenBack
@@ -342,7 +342,7 @@ internal class KeyboardEngine(
     /** Labs › Keyboard › Compact German layout changed: German's keys redraw with or without their umlaut keys. */
     fun compactGermanChanged() { showPlane() }
     fun hungarianQwertyChanged() { showPlane() }
-    fun adaptKeyboardLayoutChanged() { updateAdaptedLayout(if (secure) null else before()) }
+    fun adaptKeyboardLayoutChanged() { updateAdaptedLayout(readableBefore()) }
 
     /** The local currency changed (Labs › Keyboard › Local currency): the ?123 page and d's held symbol
      * redraw with the phone's own. */
@@ -433,11 +433,17 @@ internal class KeyboardEngine(
 
     private fun updateAdaptedLayout(before: String?) {
         val m = multilingual
-        val next = if (feedback.adaptKeyboardLayout && m != null && before != null) {
-            val est = m.estimateFor(before)
-            if (est.leadingIndex in m.words.indices) {
-                Spoken.matching(m.words[est.leadingIndex].decoder.model.language)
-            } else null
+        if (!feedback.adaptKeyboardLayout || m == null) {
+            if (adaptedLayout != null) {
+                adaptedLayout = null
+                showPlane()
+            }
+            return
+        }
+        if (before == null) return
+        val est = m.estimateFor(before)
+        val next = if (est.leadingIndex in m.words.indices) {
+            Spoken.matching(m.words[est.leadingIndex].decoder.model.language)
         } else null
         if (next != adaptedLayout) {
             adaptedLayout = next
@@ -593,8 +599,10 @@ internal class KeyboardEngine(
                     multilingual = MultilingualWord(loaded)
                     word = loaded[0]
                     adaptedLayout = if (feedback.adaptKeyboardLayout && !secure) {
-                        val est = multilingual!!.estimateFor(before())
-                        if (est.leadingIndex in loaded.indices) Spoken.matching(loaded[est.leadingIndex].decoder.model.language) else null
+                        readableBefore()?.let { text ->
+                            val est = multilingual!!.estimateFor(text)
+                            if (est.leadingIndex in loaded.indices) Spoken.matching(loaded[est.leadingIndex].decoder.model.language) else null
+                        }
                     } else null
                 } catch (_: java.io.IOException) {
                     multilingual = null
@@ -714,6 +722,13 @@ internal class KeyboardEngine(
      * curly apostrophe unchanged. */
     private fun shown(slot: Suggestion) =
         if (smartQuotesHere()) Suggestion(SmartQuotes.word(slot.text), slot.kind) else slot
+    private fun readableBefore(caret: Int = selStart): String? {
+        if (secure) return null
+        val text = target.before(96) ?: return null
+        if (caret > 0 && text.isEmpty()) return null
+        return text
+    }
+
     private fun before() = if (secure) "" else target.before(96).orEmpty()
     private fun endsWith(suffix: String) = !secure && target.before(suffix.length) == suffix
     /** Whether text is selected, from the selection the field last reported ([updateSelection], or its own when the

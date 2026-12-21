@@ -54,8 +54,10 @@ class MultilingualKeyboardEngineTest {
     private class FakeEditor : KeyboardTextTarget {
         val text = StringBuilder()
         var cursor = 0
+        var beforeOverride: String? = null
+        var useBeforeOverride = false
         override val connected = true
-        override fun before(length: Int) = text.substring(0, cursor).takeLast(length)
+        override fun before(length: Int) = if (useBeforeOverride) beforeOverride else text.substring(0, cursor).takeLast(length)
         override fun after(length: Int) = text.substring(cursor, minOf(text.length, cursor + length))
         override fun selected() = ""
         override fun capsMode(mask: Int) = 0
@@ -212,5 +214,22 @@ class MultilingualKeyboardEngineTest {
         eng.typeToken("danke")
         eng.space()
         assertEquals(Spoken.English, pages.last().language)
+    }
+
+    @Test fun transientEmptyReadOnSelectionUpdateDoesNotResetAdaptedLayout() {
+        val editor = FakeEditor()
+        val (eng, _, pages) = engine(editor, adaptLayout = true) { listOf("en", "pt", "de") }
+        eng.typeToken("Guten")
+        eng.space()
+        assertEquals(Spoken.German, pages.last().language)
+
+        editor.useBeforeOverride = true
+        editor.beforeOverride = ""
+        eng.updateSelection(5, 5, 6, 6)
+        assertEquals(Spoken.German, pages.last().language)
+
+        editor.beforeOverride = null
+        eng.updateSelection(6, 6, 7, 7)
+        assertEquals(Spoken.German, pages.last().language)
     }
 }
