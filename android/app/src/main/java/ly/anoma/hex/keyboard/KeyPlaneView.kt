@@ -38,6 +38,31 @@ import ly.anoma.hex.typing.TypingWord
 import ly.anoma.hex.useInter
 import kotlin.math.roundToInt
 
+internal class DeferredPage {
+    var pending: KeyboardPage? = null
+        private set
+
+    fun accept(page: KeyboardPage, busy: Boolean): KeyboardPage? {
+        if (busy) {
+            pending = page
+            return null
+        }
+        pending = null
+        return page
+    }
+
+    fun take(busy: Boolean): KeyboardPage? {
+        if (busy) return null
+        val page = pending ?: return null
+        pending = null
+        return page
+    }
+
+    fun clear() {
+        pending = null
+    }
+}
+
 /** The keys: three rows from the page's layout, then ?123, comma, space, period and enter. Every
  * point of the area types a key (KeyRowLayout); the bottom row stays mounted across page changes.
  * Keys that type as they lift do so in the order the fingers went down ([Rollover]). */
@@ -153,11 +178,9 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     // The page the keys show; a change of shift alone relabels them in place, so a held shift key
     // stays mounted and its own finger-up ends a chord.
     private var current: KeyboardPage? = null
-    private var deferredPage: KeyboardPage? = null
+    private val deferredPage = DeferredPage()
     private fun flushDeferredPage() {
-        val pending = deferredPage ?: return
-        deferredPage = null
-        showPage(pending)
+        deferredPage.take(deleting || cursorSlide != null)?.let(::showPage)
     }
     private val caseKeys = ArrayList<Pair<Char, KeyCap>>()
     private var shiftIcon: ImageView? = null
@@ -450,14 +473,10 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         // A changed Labs letter-symbol setting draws them again, so the next showing picks it up.
         if (shown != null && page.copy(shifted = shown.shifted, locked = shown.locked) == shown &&
             letterSymbols == letterSymbolsDrawn) {
-            deferredPage = null
+            deferredPage.clear()
             current = page; if (!page.symbols) relabel(page); return
         }
-        if (deleting || cursorSlide != null) {
-            deferredPage = page
-            return
-        }
-        deferredPage = null
+        if (deferredPage.accept(page, deleting || cursorSlide != null) == null) return
         // Another kind of field in the same box (the app changed its type): the keys, not the emoji panel over them.
         if (emojiOpen && !searching) host.closeEmoji()
         current = page; letterSymbolsDrawn = letterSymbols
@@ -1337,7 +1356,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         talkingSpace = false
         deleting = false
         deleteKey?.isPressed = false
-        deferredPage = null
+        deferredPage.clear()
         ime.engine.cancelShift()
     }
     override fun onDetachedFromWindow() { cancelGestures(); super.onDetachedFromWindow() }

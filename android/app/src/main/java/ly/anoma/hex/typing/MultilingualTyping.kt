@@ -242,6 +242,10 @@ internal class MultilingualWord(val words: List<TypingWord>) {
         words.forEach { it.pop() }
     }
 
+    fun popSecondary() {
+        for (i in 1 until words.size) words[i].pop()
+    }
+
     fun startsWord(before: String): Boolean = words.any { it.startsWord(before) }
 
     fun knows(spelling: String): Boolean = words.any { it.knows(spelling) }

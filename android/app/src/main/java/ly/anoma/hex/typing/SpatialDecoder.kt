@@ -328,7 +328,8 @@ internal class SpatialDecoder(val model: TypingModel) {
                 if (model.neverSuggest.blocksFollowing(w, swears, previous)) continue
                 val wordLm = model.languageCost(previous, w)
                 val cost = spatial + lmWeight * wordLm + ShiftedHand.COST
-                if (best == null || cost < best.cost) best = Reading(model.text(w), cost, model.frequencyCost(w), spatial + CROSS_LM_WEIGHT * wordLm + ShiftedHand.COST)
+                val candidate = Reading(model.text(w), cost, model.frequencyCost(w), spatial + CROSS_LM_WEIGHT * wordLm + ShiftedHand.COST)
+                best = listOfNotNull(best, candidate).minBy { it.cost }
             }
         }
         return best
@@ -582,15 +583,11 @@ internal class SpatialDecoder(val model: TypingModel) {
     fun literalComparable(typed: String, taps: List<Tap>, previous: Int): Double {
         if (typed.isEmpty() || typed.any { model.code(it) == 0 || it == '\'' }) return Double.POSITIVE_INFINITY
         val literal = model.index(typed)
-        val personal = personal?.takeIf { it.size > 0 }
         val yours = personal?.index(typed) ?: -1
-        val knownLiteral = literal >= 0 || model.known(typed) || yours >= 0
-        val listed = if (literal < 0 && yours < 0) model.validCost(typed) else null
-        var lm = when {
-            literal >= 0 -> model.languageCost(previous, literal)
-            listed != null -> listed
-            knownLiteral -> 15.0
-            else -> 22.0
+        var lm = if (literal >= 0) {
+            model.languageCost(previous, literal)
+        } else {
+            model.validCost(typed) ?: if (model.known(typed)) 15.0 else 22.0
         }
         if (yours >= 0) lm = minOf(lm, USER_WORD_COST)
         var cost = CROSS_LM_WEIGHT * lm

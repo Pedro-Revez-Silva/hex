@@ -1,6 +1,7 @@
 package ly.anoma.hex.typing
 
 import java.io.File
+import java.util.Random
 import ly.anoma.hex.speech.Spoken
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,6 +109,7 @@ class MultilingualTypingTest {
 
         val switchedParagraph = ParagraphLanguage.analyze("olá tudo bem\n\nhello how ", decoders)
         assertEquals(0, switchedParagraph.leadingIndex)
+        assertEquals("hello how ", ParagraphLanguage.currentParagraph("olá tudo bem\n\nhello how "))
     }
 
     @Test fun paragraphLanguageKeepsSentenceThroughSingleLoanwordAndSwitchesOnTwoWords() {
@@ -264,5 +266,189 @@ class MultilingualTypingTest {
 
         val de = m.typeSentence("danke", "ich", "mochte", "haus")
         assertTrue("German works with 3 languages: $de", "möchte" in de && "Haus" in de)
+    }
+
+    @Test fun spatialComparableAndLiteralComparableInvariants() {
+        val en = decoder("en")
+        val pt = decoder("pt")
+        val de = decoder("de")
+
+        for (dec in listOf(en, pt, de)) {
+            assertEquals(Double.POSITIVE_INFINITY, dec.literalComparable("", emptyList(), -1), 0.0)
+            assertEquals(Double.POSITIVE_INFINITY, dec.literalComparable("don't", emptyList(), -1), 0.0)
+            assertEquals(Double.POSITIVE_INFINITY, dec.literalComparable("123", emptyList(), -1), 0.0)
+            assertEquals(Double.POSITIVE_INFINITY, dec.literalComparable("a@b", emptyList(), -1), 0.0)
+        }
+
+        val firstModelWord = en.model.text(0)
+        assertEquals(
+            SpatialDecoder.CROSS_LM_WEIGHT * en.model.languageCost(-1, 0),
+            en.literalComparable(firstModelWord, emptyList(), -1),
+            1e-6,
+        )
+        en.personal = PersonalWords(en.model, listOf("xyzpersonal"), emptyMap())
+        assertEquals(
+            SpatialDecoder.CROSS_LM_WEIGHT * SpatialDecoder.USER_WORD_COST,
+            en.literalComparable("xyzpersonal", emptyList(), -1),
+            1e-6,
+        )
+        en.personal = null
+
+        val rng = Random(42L)
+        val sampleWords = mapOf(
+            en to listOf("hello", "world", "tomorrow", "because", "house", "meeting", "water"),
+            pt to listOf("obrigado", "amanha", "porque", "casa", "agua", "tudo", "voce"),
+            de to listOf("danke", "morgen", "wasser", "haus", "bitte", "ich", "gehen"),
+        )
+        for ((dec, words) in sampleWords) {
+            for (word in words) {
+                val exactTaps = word.map { c ->
+                    val p = qwerty.centres.getValue(c)
+                    dec.score(qwerty, p.x, p.y)
+                }
+                val exactLiteral = dec.literalComparable(word, exactTaps, -1)
+                assertTrue("Finite literalComparable for $word", exactLiteral.isFinite() && exactLiteral >= 0.0)
+
+                val jitterTaps = word.map { c ->
+                    val p = qwerty.centres.getValue(c)
+                    val dx = (rng.nextDouble() - 0.5) * 18.0
+                    val dy = (rng.nextDouble() - 0.5) * 18.0
+                    dec.score(qwerty, p.x + dx, p.y + dy)
+                }
+                val jitterLiteral = dec.literalComparable(word, jitterTaps, -1)
+                assertTrue("Jitter never lowers literalComparable for $word", jitterLiteral + 1e-9 >= exactLiteral)
+
+                val decision = dec.decide(word, jitterTaps, -1, false)
+                for (reading in decision.readings) {
+                    assertTrue("Finite comparable for ${reading.text}", reading.comparable.isFinite() && reading.comparable >= 0.0)
+                    if (dec.model.language == "en") {
+                        assertTrue("English comparable removes extra 0.25 lmWeight", reading.comparable <= reading.cost + 1e-9)
+                    } else {
+                        assertEquals("Non-English comparable matches cost", reading.cost, reading.comparable, 1e-6)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun swipeScoredAndMultilingualSwipeInvariants() {
+        val en = decoder("en")
+        val pt = decoder("pt")
+        val de = decoder("de")
+
+        for (dec in listOf(en, pt, de)) {
+            assertTrue(dec.swipe.scored(emptyList()).isEmpty())
+            val tied = listOf(
+                SwipeDecoder.Candidate("alpha", 5.0),
+                SwipeDecoder.Candidate("beta", 5.0),
+                SwipeDecoder.Candidate("gamma", 2.0),
+                SwipeDecoder.Candidate("delta", 1e6),
+                SwipeDecoder.Candidate("zero", 0.0),
+            )
+            val scored = dec.swipe.scored(tied)
+            assertEquals(tied.size, scored.size)
+            for (i in 1 until scored.size) {
+                assertTrue("Monotone swipe costs", scored[i - 1].cost <= scored[i].cost)
+                assertTrue("Finite swipe cost", scored[i].cost.isFinite())
+            }
+            val alphaIdx = scored.indexOfFirst { it.text == "alpha" }
+            val betaIdx = scored.indexOfFirst { it.text == "beta" }
+            assertTrue("Exact cost tie keeps input order", alphaIdx < betaIdx)
+        }
+
+        val source = MultilingualSwipeSource(listOf(en.swipe to 0.0, pt.swipe to 0.0))
+        val emptySwipe = source.read(DoubleArray(0), DoubleArray(0), null, 0, qwerty, null, 4)
+        assertTrue(emptySwipe.readings.isEmpty())
+        assertTrue(emptySwipe.languages.isEmpty())
+
+        val singlePt = source.read(doubleArrayOf(200.0), doubleArrayOf(66.5), null, 1, qwerty, null, 4)
+        assertTrue(singlePt.readings.isEmpty())
+    }
+
+    @Test fun paragraphLanguageInvariantsAcrossSeededInputs() {
+        val decoders = listOf(decoder("en"), decoder("pt"), decoder("de"))
+        val reversed = decoders.reversed()
+
+        val neutralInputs = listOf(
+            "",
+            "   \t  ",
+            "12345 67890 !@#\$%^&*()",
+            "user@example.com https://anoma.ly/hex foo_bar",
+            "olá tudo bem\n\n",
+            "hello world\r\n   \t\r\n",
+            "ich möchte wasser\n \n",
+        )
+        for (text in neutralInputs) {
+            val est = ParagraphLanguage.analyze(text, decoders)
+            assertTrue("Expected neutral for '$text'", est.isNeutral)
+            assertEquals(-1, est.leadingIndex)
+            for (i in -1..decoders.size) {
+                assertEquals(0.0, est.penalty(i), 1e-9)
+            }
+        }
+
+        assertTrue(ParagraphLanguage.analyze("hello", emptyList()).isNeutral)
+        val single = ParagraphLanguage.analyze("hello", listOf(decoders[0]))
+        assertEquals(0, single.leadingIndex)
+        assertEquals(0.0, single.penalty(0), 1e-9)
+
+        val vocab = listOf(
+            "hello", "tomorrow", "because", "meeting", "water",
+            "obrigado", "amanhã", "você", "não", "tudo",
+            "danke", "ich", "möchte", "wasser", "morgen",
+            "xyzqwk", "123", "\n", "\n\n",
+        )
+        val rng = Random(1337L)
+        repeat(80) {
+            val len = rng.nextInt(14)
+            val text = buildString {
+                repeat(len) {
+                    append(vocab[rng.nextInt(vocab.size)])
+                    append(' ')
+                }
+            }
+            val est = ParagraphLanguage.analyze(text, decoders)
+            val revEst = ParagraphLanguage.analyze(text, reversed)
+            for (i in decoders.indices) {
+                val p = est.penalty(i)
+                assertTrue("Penalty finite and bounded: $p", p.isFinite() && p in 0.0..ParagraphLanguage.MAX_PRIOR_PENALTY)
+            }
+            if (!est.isNeutral) {
+                assertEquals(0.0, est.penalty(est.leadingIndex), 1e-9)
+                for (i in decoders.indices) {
+                    if (i != est.leadingIndex) assertTrue("Non-leading language penalized", est.penalty(i) > 0.0)
+                }
+                val fwdLang = decoders[est.leadingIndex].model.language
+                val revLang = if (revEst.isNeutral) null else reversed[revEst.leadingIndex].model.language
+                assertEquals("Permutation invariant leader for '$text'", fwdLang, revLang)
+            }
+        }
+    }
+
+    @Test fun typingWordHelpersPinBoundariesAndGuards() {
+        val pt = TypingWord(decoder("pt"), spatial = true)
+        assertTrue(pt.hasInModel(pt.decoder.model.text(0)))
+        assertTrue(pt.hasInModel("tudo"))
+        assertFalse(pt.hasInModel("xyzqwk"))
+
+        pt.reset("")
+        pt.explicit("A")
+        assertFalse(pt.isAllCapsToken())
+        pt.explicit("B")
+        assertTrue(pt.isAllCapsToken())
+        assertNull("Non-spatial taps yield no spatialDecision", pt.spatialDecision())
+
+        pt.reset("")
+        for (c in "voce") {
+            val p = qwerty.centres.getValue(c)
+            pt.letter(c.toString(), p.x, p.y, qwerty)
+        }
+        assertNotNull("Spatial taps yield spatialDecision", pt.spatialDecision())
+
+        assertNull(pt.accentOnlyRevision("", null))
+        assertNull(pt.accentOnlyRevision("a", null))
+        assertNull(pt.accentOnlyRevision("d'agua", null))
+        assertNull(pt.accentOnlyRevision("até", null))
+        assertEquals("até", pt.accentOnlyRevision("ate", "vamos"))
     }
 }

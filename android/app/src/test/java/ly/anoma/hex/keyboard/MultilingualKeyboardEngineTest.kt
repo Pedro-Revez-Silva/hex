@@ -54,10 +54,14 @@ class MultilingualKeyboardEngineTest {
     private class FakeEditor : KeyboardTextTarget {
         val text = StringBuilder()
         var cursor = 0
+        var beforeCalls = 0
         var beforeOverride: String? = null
         var useBeforeOverride = false
         override val connected = true
-        override fun before(length: Int) = if (useBeforeOverride) beforeOverride else text.substring(0, cursor).takeLast(length)
+        override fun before(length: Int): String? {
+            beforeCalls++
+            return if (useBeforeOverride) beforeOverride else text.substring(0, cursor).takeLast(length)
+        }
         override fun after(length: Int) = text.substring(cursor, minOf(text.length, cursor + length))
         override fun selected() = ""
         override fun capsMode(mask: Int) = 0
@@ -231,5 +235,125 @@ class MultilingualKeyboardEngineTest {
         editor.beforeOverride = null
         eng.updateSelection(6, 6, 7, 7)
         assertEquals(Spoken.German, pages.last().language)
+
+        editor.useBeforeOverride = false
+        editor.text.clear()
+        editor.cursor = 0
+        eng.updateSelection(7, 7, 0, 0)
+        assertEquals(Spoken.English, pages.last().language)
+    }
+
+    @Test fun typingPreferencesDefaultsAndRoundTripForMultilingualKeys() {
+        val prefs = TypingPreferences(MemoryPrefs())
+        assertEquals(false, prefs.multilingualTyping)
+        assertEquals(null, prefs.typingLanguagesSaved)
+        assertEquals(false, prefs.adaptKeyboardLayout)
+
+        prefs.multilingualTyping = true
+        prefs.typingLanguagesSaved = "en,pt,de"
+        prefs.adaptKeyboardLayout = true
+        assertEquals(true, prefs.multilingualTyping)
+        assertEquals("en,pt,de", prefs.typingLanguagesSaved)
+        assertEquals(true, prefs.adaptKeyboardLayout)
+    }
+
+    @Test fun multilingualSwipeThroughEngineCommitsWinningLanguageAndAdaptsLayout() {
+        val editor = FakeEditor()
+        val (eng, _, pages) = engine(editor, adaptLayout = true) { listOf("en", "de") }
+        val swipe = eng.beginSwipe()
+        assertTrue("Multilingual swipe session opened", swipe != null)
+
+        val pts = ArrayList<KeyPoint>()
+        val word = "danke"
+        for (i in 0 until word.length - 1) {
+            val a = qwerty.centres.getValue(word[i])
+            val b = qwerty.centres.getValue(word[i + 1])
+            for (s in 0 until 6) {
+                val t = s / 6.0
+                pts.add(KeyPoint(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))
+            }
+        }
+        pts.add(qwerty.centres.getValue(word.last()))
+        val xs = DoubleArray(pts.size) { pts[it].x }
+        val ys = DoubleArray(pts.size) { pts[it].y }
+        val result = swipe!!.source.read(xs, ys, null, pts.size, qwerty, swipe.previous, 8)
+        assertEquals("danke", result.readings.firstOrNull())
+        assertEquals("de", result.languages["danke"])
+
+        eng.swipePreview(result.readings, result.languages)
+        eng.endSwipe(result.readings, result.languages)
+        assertEquals("danke", editor.text.toString().lowercase())
+        assertEquals(Spoken.German, pages.last().language)
+    }
+
+    @Test fun midWordDeletePopsMultilingualWordAndAllowsRecovery() {
+        val editor = FakeEditor()
+        val (eng, _, _) = engine(editor) { listOf("en", "pt") }
+
+        eng.typeToken("bom")
+        eng.space()
+        eng.typeToken("vocx")
+        val beforeDel = editor.cursor
+        eng.delete()
+        eng.updateSelection(beforeDel, beforeDel, editor.cursor, editor.cursor)
+        eng.typeToken("e")
+        eng.space()
+        assertEquals("bom você ", editor.text.toString())
+    }
+
+    @Test fun movingCursorToAnotherParagraphUpdatesAdaptedLayout() {
+        val editor = FakeEditor()
+        val (eng, _, pages) = engine(editor, adaptLayout = true) { listOf("en", "de") }
+
+        eng.typeToken("ich")
+        eng.space()
+        eng.typeToken("danke")
+        eng.space()
+        val deCaret = editor.cursor
+        assertEquals(Spoken.German, pages.last().language)
+
+        editor.text.insert(0, "hello world \n\n")
+        val enCaret = 12
+        editor.cursor = enCaret
+        eng.updateSelection(deCaret, deCaret, enCaret, enCaret)
+        assertEquals(Spoken.English, pages.last().language)
+
+        val editorOff = FakeEditor()
+        val (engOff, _, _) = engine(editorOff, adaptLayout = false) { listOf("en", "de") }
+        engOff.typeToken("ich")
+        engOff.space()
+        val caretOff = editorOff.cursor
+        val callsBefore = editorOff.beforeCalls
+        engOff.updateSelection(caretOff, caretOff, 0, 0)
+        assertEquals(callsBefore, editorOff.beforeCalls)
+    }
+
+    @Test fun deferredPageHoldsLayoutRebuildWhileGestureActiveAndFlushesOnRelease() {
+        val gate = DeferredPage()
+        val en = KeyboardPage(Spoken.English, symbols = false, more = false, shifted = false, locked = false, enter = EnterKey(null, 0))
+        val de = KeyboardPage(Spoken.German, symbols = false, more = false, shifted = false, locked = false, enter = EnterKey(null, 0))
+        val pt = KeyboardPage(Spoken.Portuguese, symbols = false, more = false, shifted = false, locked = false, enter = EnterKey(null, 0))
+
+        assertEquals(en, gate.accept(en, busy = false))
+        assertEquals(null, gate.pending)
+
+        assertEquals(null, gate.accept(de, busy = true))
+        assertEquals(de, gate.pending)
+        assertEquals(null, gate.accept(pt, busy = true))
+        assertEquals(pt, gate.pending)
+        assertEquals(null, gate.take(busy = true))
+        assertEquals(pt, gate.pending)
+
+        assertEquals(pt, gate.take(busy = false))
+        assertEquals(null, gate.pending)
+        assertEquals(null, gate.take(busy = false))
+
+        assertEquals(null, gate.accept(de, busy = true))
+        assertEquals(en, gate.accept(en, busy = false))
+        assertEquals(null, gate.pending)
+
+        assertEquals(null, gate.accept(de, busy = true))
+        gate.clear()
+        assertEquals(null, gate.pending)
     }
 }

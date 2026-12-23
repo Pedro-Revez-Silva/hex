@@ -275,7 +275,8 @@ internal class KeyboardEngine(
         exactField = field.exact
         keyEventEditor = field.keyEvents
         learnsTyping = field.learns
-        resetTyping(); word = null; multilingual = null; adaptedLayout = null; clearSpaces(); forgetSwipe(); toldSwipe = false
+        resetTyping(); word = null; clearSpaces(); forgetSwipe(); toldSwipe = false
+        multilingual = null; adaptedLayout = null
         adaptive = adaptiveTouch(); adaptive?.beginSession()
         fast = fastTaps()
         pad = Pad.of(attribute.inputType)
@@ -296,7 +297,7 @@ internal class KeyboardEngine(
                     pendingCarets.clear()
                 } else if (newSelStart != newSelEnd || oldSelStart == expectedCaret) {
                     adaptive?.forget(); resetTyping(); showStrip(emptyList())
-                    if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols) updateAdaptedLayout(readableBefore(newSelStart))
+                    syncAdaptedLayout(newSelStart)
                 } else {
                     val idx = pendingCarets.indexOf(newSelStart)
                     if (idx >= 0) {
@@ -311,15 +312,15 @@ internal class KeyboardEngine(
                         }
                         if (!matchesHost) {
                             adaptive?.forget(); resetTyping(); showStrip(emptyList())
-                            if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols) updateAdaptedLayout(readableBefore(newSelStart))
+                            syncAdaptedLayout(newSelStart)
                         } else {
                             expectedCaret = newSelStart
                             pendingCarets.clear()
                         }
                     }
                 }
-            } else if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols && newSelStart == newSelEnd) {
-                updateAdaptedLayout(readableBefore(newSelStart))
+            } else if (newSelStart == newSelEnd) {
+                syncAdaptedLayout(newSelStart)
             }
             // The cursor left the word a swipe typed (or the place delete took it back from): its strip goes.
             val s = swiped; val back = takenBack
@@ -430,6 +431,10 @@ internal class KeyboardEngine(
         if (force || was != shift.uppercase) showPlane()
     }
     private fun effectiveLayout(): Spoken = adaptedLayout ?: layoutLanguage()
+
+    private fun syncAdaptedLayout(caret: Int) {
+        if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols) updateAdaptedLayout(readableBefore(caret))
+    }
 
     private fun updateAdaptedLayout(before: String?) {
         val m = multilingual
@@ -1251,7 +1256,8 @@ internal class KeyboardEngine(
             val cluster = if (track || secure) 1 else DeleteSlide.lastCharacter(b.takeLast(32))
             // Drop the letter before the editor does: an editor in Hex's own process reports the new
             // selection during the delete call, and that report must find the word already shorter.
-            if (track) { multilingual?.pop() ?: w!!.pop(); if (expectedCaret >= 0) recordExpectedCaret(expectedCaret - 1) }
+            if (track) { w!!.pop(); if (expectedCaret >= 0) recordExpectedCaret(expectedCaret - 1) }
+            if (track) multilingual?.popSecondary()
             if (!(if (cluster > 1) deleteBeforeTarget(cluster) else deleteBeforeTarget(1, codePoints = true))) {
                 target.sendKey(KeyEvent.KEYCODE_DEL)
             }
