@@ -42,8 +42,10 @@ internal class DeferredPage {
     var pending: KeyboardPage? = null
         private set
 
-    fun accept(page: KeyboardPage, busy: Boolean): KeyboardPage? {
-        if (busy) {
+    fun accept(shown: KeyboardPage?, page: KeyboardPage, touchBusy: Boolean, emojiPanelOpen: Boolean): KeyboardPage? {
+        val languageOnly = shown != null &&
+            page.copy(language = shown.language, shifted = shown.shifted, locked = shown.locked) == shown
+        if (languageOnly && (touchBusy || emojiPanelOpen)) {
             pending = page
             return null
         }
@@ -51,8 +53,8 @@ internal class DeferredPage {
         return page
     }
 
-    fun take(busy: Boolean): KeyboardPage? {
-        if (busy) return null
+    fun take(touchBusy: Boolean, emojiPanelOpen: Boolean): KeyboardPage? {
+        if (touchBusy || emojiPanelOpen) return null
         val page = pending ?: return null
         pending = null
         return page
@@ -179,8 +181,11 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     // stays mounted and its own finger-up ends a chord.
     private var current: KeyboardPage? = null
     private val deferredPage = DeferredPage()
+    private val touchBusy: Boolean
+        get() = deleting || cursorSlide != null || stroke != null || swipe != null ||
+            feedback.choosing || slidOnto != null || slides.keys.any { it.isPressed }
     private fun flushDeferredPage() {
-        deferredPage.take(deleting || cursorSlide != null)?.let(::showPage)
+        deferredPage.take(touchBusy, emojiOpen && !searching)?.let(::showPage)
     }
     private val caseKeys = ArrayList<Pair<Char, KeyCap>>()
     private var shiftIcon: ImageView? = null
@@ -476,7 +481,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             deferredPage.clear()
             current = page; if (!page.symbols) relabel(page); return
         }
-        if (deferredPage.accept(page, deleting || cursorSlide != null) == null) return
+        if (deferredPage.accept(shown, page, touchBusy, emojiOpen && !searching) == null) return
         // Another kind of field in the same box (the app changed its type): the keys, not the emoji panel over them.
         if (emojiOpen && !searching) host.closeEmoji()
         current = page; letterSymbolsDrawn = letterSymbols
@@ -871,11 +876,12 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     fun closeEmoji() {
         if (!emojiOpen) return
         if (searching) endSearch()
-        cancelGestures()
+        cancelGestures(clearDeferred = false)
         picker?.visibility = GONE; emojiBottom.visibility = GONE; searchBar?.visibility = GONE
         favourites?.visibility = GONE
         rows.visibility = VISIBLE; bottom.visibility = VISIBLE
         emojiOpen = false
+        flushDeferredPage()
     }
     private val recents by lazy { RecentEmoji(context) { ime.engine.learnsTyping } }
 
@@ -917,7 +923,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
      * the results take the panel's extra height above it, so the keyboard keeps its height. */
     private fun beginSearch() {
         if (!emojiOpen || searching) return
-        cancelGestures()
+        cancelGestures(clearDeferred = false)
         val view = search ?: EmojiSearchView(context, ink, quiet, caps.key, pick = { emoji ->
             tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
             ime.engine.typeIntoField(emoji)
@@ -928,6 +934,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         ime.emojiSearchOpen(true)
         picker?.visibility = GONE; emojiBottom.visibility = GONE; searchBar?.visibility = GONE; favourites?.visibility = GONE
         view.visibility = VISIBLE; rows.visibility = VISIBLE; bottom.visibility = if (current?.pad == null) VISIBLE else GONE
+        flushDeferredPage()
         refreshSearch()
         ime.emojiSearchIndex.load { post { refreshSearch() } }
     }
@@ -995,6 +1002,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                 swipes && strokeKey === k && swipe != null -> { roll.up(k); strokeMoved(k, e); finishSwipe(); done() }
                 else -> { if (strokeKey === k) forgetStroke(); if (roll.up(k) && finish()) k.typedOnLift() }
             }
+            flushDeferredPage()
         }
         k.setOnTouchListener { v, e ->
             when (e.actionMasked) {
@@ -1079,6 +1087,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                     }
                     if (strokeKey === k) cancelSwipe()
                     if (roll.up(k)) { v.isPressed = false; clearCallout(); done() }
+                    flushDeferredPage()
                 }
             }
             true
@@ -1181,6 +1190,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             return
         }
         ime.engine.endSwipe(readings, result.languages)
+        flushDeferredPage()
     }
 
     /** The system took the touch away: nothing goes in. */
@@ -1342,7 +1352,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         }
     }
 
-    fun cancelGestures() {
+    fun cancelGestures(clearDeferred: Boolean = true) {
         cancelSwipe()
         clearCallout(); endSlide(); roll.clear()
         removeCallbacks(repeatDelete); removeCallbacks(holdSpace)
@@ -1356,7 +1366,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         talkingSpace = false
         deleting = false
         deleteKey?.isPressed = false
-        deferredPage.clear()
+        if (clearDeferred) deferredPage.clear()
         ime.engine.cancelShift()
     }
     override fun onDetachedFromWindow() { cancelGestures(); super.onDetachedFromWindow() }

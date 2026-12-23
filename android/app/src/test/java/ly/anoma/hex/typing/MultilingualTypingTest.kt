@@ -450,5 +450,15 @@ class MultilingualTypingTest {
         assertNull(pt.accentOnlyRevision("d'agua", null))
         assertNull(pt.accentOnlyRevision("até", null))
         assertEquals("até", pt.accentOnlyRevision("ate", "vamos"))
+
+        val keep = PendingKeep()
+        keep.undone("obrigafo", "obrigafo", "pt", "vamos ", "vamos obrigafo")
+        assertNull(keep.ended("wrong", "obrigafo", listOf("en", "pt")))
+        keep.undone("obrigafo", "obrigafo", "pt", "vamos ", "vamos obrigafo")
+        assertNull(keep.ended("vamos obrigafo", "other", listOf("en", "pt")))
+        keep.undone("obrigafo", "obrigafo", "pt", "vamos ", "vamos obrigafo")
+        assertNull(keep.ended("vamos obrigafo", "obrigafo", listOf("en", "de")))
+        keep.undone("obrigafo", "obrigafo", "pt", "vamos ", "vamos obrigafo")
+        assertEquals(PendingKeep.Kept("obrigafo", "pt", "vamos "), keep.ended("vamos obrigafo", "obrigafo", listOf("en", "pt")))
     }
 }

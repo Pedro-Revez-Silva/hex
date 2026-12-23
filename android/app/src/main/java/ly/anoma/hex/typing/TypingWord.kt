@@ -591,6 +591,10 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
     }
 
     /** Whether a dictionary has this spelling: the model's words, its spellings list, its shorthand or your own words. */
+    fun knows(spelling: String) = lookup(spelling.lowercase()).let {
+        model.index(it) >= 0 || model.known(it) || it in shorthand || (decoder.personal?.index(it) ?: -1) >= 0
+    }
+
     internal fun contextBefore(): String = before
     internal fun previousToken(): String? = previousText
     internal fun previousWordIndex(): Int = previous
@@ -702,10 +706,6 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
             if (out.size >= limit + 2) break
         }
         return out
-    }
-
-    fun knows(spelling: String) = lookup(spelling.lowercase()).let {
-        model.index(it) >= 0 || model.known(it) || it in shorthand || (decoder.personal?.index(it) ?: -1) >= 0
     }
 
     // Keeps the word this space finished for the next word's revision or join. After a split or a

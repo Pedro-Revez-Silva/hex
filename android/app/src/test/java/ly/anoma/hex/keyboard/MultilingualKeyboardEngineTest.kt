@@ -101,9 +101,14 @@ class MultilingualKeyboardEngineTest {
     private fun engine(
         editor: FakeEditor,
         adaptLayout: Boolean = false,
+        learnWords: Boolean = false,
+        onLearn: ((String, String) -> Unit)? = null,
         activeLanguages: () -> List<String>,
     ): Triple<KeyboardEngine, ArrayList<List<Suggestion>>, ArrayList<KeyboardPage>> {
-        val prefs = TypingPreferences(MemoryPrefs()).apply { adaptKeyboardLayout = adaptLayout }
+        val prefs = TypingPreferences(MemoryPrefs()).apply {
+            adaptKeyboardLayout = adaptLayout
+            this.learnWords = learnWords
+        }
         val models = File("src/main/assets/typing")
         val shown = ArrayList<List<Suggestion>>()
         val pages = ArrayList<KeyboardPage>()
@@ -115,6 +120,7 @@ class MultilingualKeyboardEngineTest {
             loadDecoder = { code -> SpatialDecoder(TypingModel.file(File(models, "$code.hextm"), code)) },
             clock = { 10_000L },
             main = null,
+            learnWord = onLearn,
             typingLanguages = activeLanguages,
         )
         eng.surface = object : KeyboardSurface {
@@ -333,27 +339,86 @@ class MultilingualKeyboardEngineTest {
         val en = KeyboardPage(Spoken.English, symbols = false, more = false, shifted = false, locked = false, enter = EnterKey(null, 0))
         val de = KeyboardPage(Spoken.German, symbols = false, more = false, shifted = false, locked = false, enter = EnterKey(null, 0))
         val pt = KeyboardPage(Spoken.Portuguese, symbols = false, more = false, shifted = false, locked = false, enter = EnterKey(null, 0))
+        val sym = KeyboardPage(Spoken.English, symbols = true, more = false, shifted = false, locked = false, enter = EnterKey(null, 0))
 
-        assertEquals(en, gate.accept(en, busy = false))
+        assertEquals(en, gate.accept(en, en, touchBusy = false, emojiPanelOpen = false))
         assertEquals(null, gate.pending)
 
-        assertEquals(null, gate.accept(de, busy = true))
+        assertEquals(null, gate.accept(en, de, touchBusy = true, emojiPanelOpen = false))
         assertEquals(de, gate.pending)
-        assertEquals(null, gate.accept(pt, busy = true))
+        assertEquals(null, gate.accept(en, pt, touchBusy = true, emojiPanelOpen = false))
         assertEquals(pt, gate.pending)
-        assertEquals(null, gate.take(busy = true))
+        assertEquals(null, gate.take(touchBusy = true, emojiPanelOpen = false))
         assertEquals(pt, gate.pending)
 
-        assertEquals(pt, gate.take(busy = false))
+        assertEquals(pt, gate.take(touchBusy = false, emojiPanelOpen = false))
         assertEquals(null, gate.pending)
-        assertEquals(null, gate.take(busy = false))
+        assertEquals(null, gate.take(touchBusy = false, emojiPanelOpen = false))
 
-        assertEquals(null, gate.accept(de, busy = true))
-        assertEquals(en, gate.accept(en, busy = false))
+        assertEquals(null, gate.accept(en, de, touchBusy = false, emojiPanelOpen = true))
+        assertEquals(de, gate.pending)
+        assertEquals(null, gate.take(touchBusy = false, emojiPanelOpen = true))
+        assertEquals(de, gate.take(touchBusy = false, emojiPanelOpen = false))
         assertEquals(null, gate.pending)
 
-        assertEquals(null, gate.accept(de, busy = true))
+        assertEquals(null, gate.accept(en, de, touchBusy = false, emojiPanelOpen = true))
+        assertEquals(sym, gate.accept(en, sym, touchBusy = false, emojiPanelOpen = true))
+        assertEquals(null, gate.pending)
+
+        assertEquals(null, gate.accept(en, de, touchBusy = true, emojiPanelOpen = false))
         gate.clear()
         assertEquals(null, gate.pending)
+    }
+
+    @Test fun adaptKeyboardLayoutDoesNotSwitchMidWord() {
+        val editor = FakeEditor()
+        val (eng, _, pages) = engine(editor, adaptLayout = true) { listOf("en", "de") }
+        eng.typeToken("the")
+        eng.space()
+        assertEquals(Spoken.English, pages.last().language)
+
+        val beforeDel1 = editor.cursor
+        eng.delete()
+        eng.updateSelection(beforeDel1, beforeDel1, editor.cursor, editor.cursor)
+        val beforeDel2 = editor.cursor
+        eng.delete()
+        eng.updateSelection(beforeDel2, beforeDel2, editor.cursor, editor.cursor)
+        assertEquals("th", editor.text.toString())
+        assertEquals(Spoken.English, pages.last().language)
+
+        val editorFr = FakeEditor()
+        val (engFr, _, pagesFr) = engine(editorFr, adaptLayout = true) { listOf("en", "fr") }
+        editorFr.text.append("bonj")
+        editorFr.cursor = 4
+        engFr.updateSelection(0, 0, 4, 4)
+        engFr.typeToken("our")
+        engFr.updateSelection(4, 4, editorFr.cursor, editorFr.cursor)
+        assertEquals("bonjour", editorFr.text.toString())
+        assertEquals(Spoken.English, pagesFr.last().language)
+
+        engFr.space()
+        assertEquals(Spoken.French, pagesFr.last().language)
+    }
+
+    @Test fun learnNewWordsLearnsUndoneCorrectionFromNonPrimaryLanguage() {
+        val editor = FakeEditor()
+        val learned = ArrayList<Pair<String, String>>()
+        val (eng, _, _) = engine(
+            editor = editor,
+            learnWords = true,
+            onLearn = { word, lang -> learned.add(word to lang) },
+        ) { listOf("en", "pt") }
+
+        for (w in listOf("tudo", "bem", "vamos", "obrigafo")) {
+            eng.typeToken(w)
+            eng.space()
+        }
+        assertTrue("Portuguese fixed obrigafo: ${editor.text}", editor.text.toString().endsWith("obrigado "))
+
+        eng.delete()
+        assertTrue("Delete undid correction: ${editor.text}", editor.text.toString().endsWith("obrigafo"))
+
+        eng.space()
+        assertEquals(listOf("obrigafo" to "pt"), learned)
     }
 }

@@ -436,7 +436,7 @@ internal class KeyboardEngine(
         if (feedback.adaptKeyboardLayout && multilingual != null && !secure && !symbols) updateAdaptedLayout(readableBefore(caret))
     }
 
-    private fun updateAdaptedLayout(before: String?) {
+    private fun updateAdaptedLayout(before: String?, allowBareWord: Boolean = false) {
         val m = multilingual
         if (!feedback.adaptKeyboardLayout || m == null) {
             if (adaptedLayout != null) {
@@ -445,7 +445,7 @@ internal class KeyboardEngine(
             }
             return
         }
-        if (before == null) return
+        if (before == null || (before.isEmpty() && selStart > 0) || (!allowBareWord && TypingWord.endsBareWord(before))) return
         val est = m.estimateFor(before)
         val next = if (est.leadingIndex in m.words.indices) {
             Spoken.matching(m.words[est.leadingIndex].decoder.model.language)
@@ -604,7 +604,7 @@ internal class KeyboardEngine(
                     multilingual = MultilingualWord(loaded)
                     word = loaded[0]
                     adaptedLayout = if (feedback.adaptKeyboardLayout && !secure) {
-                        readableBefore()?.let { text ->
+                        readableBefore()?.takeUnless(TypingWord::endsBareWord)?.let { text ->
                             val est = multilingual!!.estimateFor(text)
                             if (est.leadingIndex in loaded.indices) Spoken.matching(loaded[est.leadingIndex].decoder.model.language) else null
                         }
@@ -961,9 +961,11 @@ internal class KeyboardEngine(
         clearSpaces()
         val committed = smartWord(text)
         teacher?.let { t ->
-            val currentFix = multilingual?.replacement()?.text ?: w.replacement()
-            if (old.isNotEmpty()) t.picked(old, text, overCorrection = text == old && feedback.autocorrect && correctingField &&
-                currentFix != null, before = b)
+            if (old.isNotEmpty()) {
+                val over = text == old && feedback.autocorrect && correctingField &&
+                    (if (multilingual != null) multilingual!!.replacement()?.text else w.replacement()) != null
+                t.picked(old, text, overCorrection = over, before = b)
+            }
         }
         // Labs › Keyboard › Learn new words: what was typed, tapped as typed, is a spelling you keep.
         val keptBefore = if (old.isNotEmpty() && sameSpelling(text, old)) b.dropLast(old.length) else null
@@ -985,19 +987,24 @@ internal class KeyboardEngine(
     /** Labs › Keyboard › Learn new words: the word an undone autocorrection put back ends unchanged here, [b] the text
      * before the cursor as it ends: it is a spelling you kept. */
     private fun learnKept(b: String) {
-        val w = word
-        val k = kept.ended(b, w?.token, w?.decoder?.model?.language) ?: return
-        learn(w ?: return, k.word, k.before)
+        val w = word ?: return
+        val m = multilingual
+        val k = if (m != null) {
+            kept.ended(b, w.token, m.words.map { it.decoder.model.language })
+        } else {
+            kept.ended(b, w.token, w.decoder.model.language)
+        } ?: return
+        learn(m?.wordFor(k.language) ?: w, k.word, k.before, k.language)
     }
 
     /** Labs › Keyboard › Learn new words: [typed], kept as typed after [before], joins the personal dictionary when no
      * dictionary knows it. Only in a field Hex may learn from that reads words with a model of its own: never a
      * password, URL or incognito field, nor a stand-in's keys. */
-    private fun learn(w: TypingWord, typed: String, before: String) {
+    private fun learn(w: TypingWord, typed: String, before: String, preferredLanguage: String? = null) {
         val add = learnWord ?: return
         if (!LearnedWords.allowed(feedback.learnWords, secure, exactField, keyEventEditor, learnsTyping, w.standIn)) return
         val m = multilingual
-        val targetWord = m?.let { it.wordFor(it.activeLanguage) } ?: w
+        val targetWord = m?.let { it.wordFor(preferredLanguage ?: it.activeLanguage) } ?: w
         val spelling = LearnedWords.candidate(typed, before, { targetWord.decoder.model.code(it) != 0 },
             { m?.knows(it) ?: w.knows(it) },
             blocked = { targetWord.decoder.model.neverSuggest.blocks(it, false, -1) }) ?: return
@@ -1527,7 +1534,7 @@ internal class KeyboardEngine(
         swiped = Swiped(text, alternatives); takenBack = null
         val after = advanceBefore(b, 0, inserted)
         swipeAnchor = after
-        updateAdaptedLayout(after)
+        updateAdaptedLayout(after, allowBareWord = true)
         showStrip(alternatives.map { Suggestion(it, Suggestion.Kind.Word) })
         inputDone()
     }
