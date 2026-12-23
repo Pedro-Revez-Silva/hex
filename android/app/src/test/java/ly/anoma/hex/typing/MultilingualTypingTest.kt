@@ -110,6 +110,10 @@ class MultilingualTypingTest {
         val switchedParagraph = ParagraphLanguage.analyze("olá tudo bem\n\nhello how ", decoders)
         assertEquals(0, switchedParagraph.leadingIndex)
         assertEquals("hello how ", ParagraphLanguage.currentParagraph("olá tudo bem\n\nhello how "))
+        assertEquals("ich komme ", ParagraphLanguage.completedPrefix("ich komme morg"))
+        assertEquals("ich komme ", ParagraphLanguage.completedPrefix("ich komme morgen"))
+        assertEquals("ich komme ", ParagraphLanguage.completedPrefix("ich komme "))
+        assertEquals("", ParagraphLanguage.completedPrefix("don't"))
     }
 
     @Test fun paragraphLanguageKeepsSentenceThroughSingleLoanwordAndSwitchesOnTwoWords() {

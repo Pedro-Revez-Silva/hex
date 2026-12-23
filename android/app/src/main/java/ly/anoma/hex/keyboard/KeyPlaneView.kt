@@ -181,9 +181,16 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     // stays mounted and its own finger-up ends a chord.
     private var current: KeyboardPage? = null
     private val deferredPage = DeferredPage()
+    private fun anyPressed(group: ViewGroup): Boolean {
+        for (child in group.children) {
+            if (child.isPressed) return true
+            if (child is ViewGroup && anyPressed(child)) return true
+        }
+        return false
+    }
     private val touchBusy: Boolean
         get() = deleting || cursorSlide != null || stroke != null || swipe != null ||
-            feedback.choosing || slidOnto != null || slides.keys.any { it.isPressed }
+            feedback.choosing || slidOnto != null || anyPressed(rows)
     private fun flushDeferredPage() {
         deferredPage.take(touchBusy, emojiOpen && !searching)?.let(::showPage)
     }
@@ -481,7 +488,14 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             deferredPage.clear()
             current = page; if (!page.symbols) relabel(page); return
         }
-        if (deferredPage.accept(shown, page, touchBusy, emojiOpen && !searching) == null) return
+        if (deferredPage.accept(shown, page, touchBusy, emojiOpen && !searching) == null) {
+            if (shown != null && !shown.symbols && (page.shifted != shown.shifted || page.locked != shown.locked)) {
+                val recased = shown.copy(shifted = page.shifted, locked = page.locked)
+                current = recased
+                relabel(recased)
+            }
+            return
+        }
         // Another kind of field in the same box (the app changed its type): the keys, not the emoji panel over them.
         if (emojiOpen && !searching) host.closeEmoji()
         current = page; letterSymbolsDrawn = letterSymbols
@@ -528,13 +542,14 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                     // onto a letter types its capital (Gboard), then shift goes off.
                     key.setOnTouchListener { v, e ->
                         when (e.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> { roll.down(v); v.isPressed = true; endSlide(); ime.engine.shiftDown() }
+                            MotionEvent.ACTION_DOWN -> { v.isPressed = true; roll.down(v); endSlide(); ime.engine.shiftDown() }
                             MotionEvent.ACTION_MOVE -> if (v.isPressed) slideOver(v, e)
                             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                                 roll.up(v)
                                 val onto = slidOnto; endSlide()
                                 if (onto != null && e.actionMasked == MotionEvent.ACTION_UP) typeSlid(onto, e)
                                 if (v.isPressed) { v.isPressed = false; ime.engine.shiftUp() }
+                                flushDeferredPage()
                             }
                         }
                         true
@@ -834,7 +849,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
      * again, which redraws its Recently used row, and starts it at the top, as a new picker did. */
     fun openEmoji(extra: Int) {
         if (searching) { endSearch(); return }
-        cancelGestures()
+        cancelGestures(clearDeferred = false)
         val keyboard = height + extra // the keys' and the strip's height as they are
         // Turned, the screen is short: the panel may take up to two thirds of it, with smaller cells.
         val share = if (landscape) 0.67f else 0.6f
@@ -942,7 +957,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     /** The search's ✕, Return or the emoji key: back to the panel, the keys typing into the app's field again. */
     private fun endSearch() {
         if (!searching) return
-        cancelGestures()
+        cancelGestures(clearDeferred = false)
         ime.engine.searchEmoji(null)
         ime.emojiSearchOpen(false)
         search?.visibility = GONE; rows.visibility = GONE; bottom.visibility = GONE
@@ -1015,9 +1030,10 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                     activePointer = e.getPointerId(idx)
                     downX = e.getX(idx)
                     downY = e.getY(idx)
+                    v.isPressed = true
                     roll.down(k) { finish() }
                     if (swipes) strokeBegan(k, e)
-                    clearCallout(); v.isPressed = true
+                    clearCallout()
                     down(e)
                     val shown = preview()
                     if (shown != null && ime.feedback.popups && ime.previewAllowed) feedback.present(k.face, listOf(shown))

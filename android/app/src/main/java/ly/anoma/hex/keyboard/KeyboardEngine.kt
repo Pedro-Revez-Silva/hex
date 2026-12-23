@@ -20,6 +20,7 @@ import ly.anoma.hex.typing.KeyPoint
 import ly.anoma.hex.typing.LearnedWords
 import ly.anoma.hex.typing.MultilingualSwipeSource
 import ly.anoma.hex.typing.MultilingualWord
+import ly.anoma.hex.typing.ParagraphLanguage
 import ly.anoma.hex.typing.PendingKeep
 import ly.anoma.hex.typing.PersonalWords
 import ly.anoma.hex.typing.SingleSwipeSource
@@ -604,8 +605,8 @@ internal class KeyboardEngine(
                     multilingual = MultilingualWord(loaded)
                     word = loaded[0]
                     adaptedLayout = if (feedback.adaptKeyboardLayout && !secure) {
-                        readableBefore()?.takeUnless(TypingWord::endsBareWord)?.let { text ->
-                            val est = multilingual!!.estimateFor(text)
+                        readableBefore()?.let { text ->
+                            val est = multilingual!!.estimateFor(ParagraphLanguage.completedPrefix(text))
                             if (est.leadingIndex in loaded.indices) Spoken.matching(loaded[est.leadingIndex].decoder.model.language) else null
                         }
                     } else null

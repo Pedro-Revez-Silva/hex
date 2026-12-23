@@ -72,6 +72,16 @@ internal object ParagraphLanguage {
         return before.substring(match.range.last + 1)
     }
 
+    fun completedPrefix(before: String): String {
+        if (!TypingWord.endsBareWord(before)) return before
+        var end = before.length
+        while (end > 0) {
+            val c = before[end - 1]
+            if (c.isLetter() || c == '\'' || c == '\u2019') end-- else break
+        }
+        return before.substring(0, end)
+    }
+
     fun words(paragraph: String): List<String> {
         val out = ArrayList<String>()
         var i = 0

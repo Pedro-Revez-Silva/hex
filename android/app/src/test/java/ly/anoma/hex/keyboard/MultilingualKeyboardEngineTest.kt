@@ -421,4 +421,17 @@ class MultilingualKeyboardEngineTest {
         eng.space()
         assertEquals(listOf("obrigafo" to "pt"), learned)
     }
+
+    @Test fun reopeningInputAfterDraftWithoutTrailingSpaceKeepsAdaptedLayout() {
+        val editor = FakeEditor()
+        editor.text.append("ich komme morg")
+        editor.cursor = editor.text.length
+        val (eng, _, pages) = engine(editor, adaptLayout = true) { listOf("en", "de") }
+        assertEquals(Spoken.German, pages.last().language)
+
+        editor.text.append("en")
+        editor.cursor = editor.text.length
+        eng.configureTyping()
+        assertEquals(Spoken.German, pages.last().language)
+    }
 }
