@@ -640,19 +640,20 @@ internal class SwipeReader(private val spatial: SpatialDecoder) {
      * the model's lowercase list holds names ("kent", "ut") a loose swipe of a common word could read as, and they
      * would go in capitalised mid-sentence. Common ones ("john", "york") and your own words cost nothing more, and nor
      * does any in English, whose model holds SCOWL's names at their own counts (benchmark/typing/README.md › Swipe typing). */
-    fun ranked(candidates: List<SwipeDecoder.Candidate>): List<String> {
+    fun scored(candidates: List<SwipeDecoder.Candidate>): List<SwipeDecoder.Candidate> {
         fun rareName(text: String): Boolean {
-            // German's capitals list marks its nouns, not names, and English's names are words at their own counts.
             if (model.language == "de" || model.language == "en") return false
             if (text != text.lowercase() || text.length < 2 || (model.capitals?.percent(text) ?: -1) < 95) return false
             if (spatial.personal?.owns(text) == true) return false
             val i = model.index(text)
             return i < 0 || model.unigramCost(i) > COMMON_NAME_COST
         }
-        return candidates.withIndex().sortedWith(compareBy<IndexedValue<SwipeDecoder.Candidate>> {
-            it.value.cost + if (rareName(it.value.text)) NAME_COST else 0.0
-        }.thenBy { it.index }).map { it.value.text }
+        return candidates.withIndex().map { (i, c) ->
+            i to SwipeDecoder.Candidate(c.text, c.cost + if (rareName(c.text)) NAME_COST else 0.0)
+        }.sortedWith(compareBy<Pair<Int, SwipeDecoder.Candidate>> { it.second.cost }.thenBy { it.first }).map { it.second }
     }
+
+    fun ranked(candidates: List<SwipeDecoder.Candidate>): List<String> = scored(candidates).map { it.text }
 
     companion object {
         const val NAME_COST = 4.0

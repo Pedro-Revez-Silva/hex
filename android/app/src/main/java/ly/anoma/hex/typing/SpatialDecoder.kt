@@ -35,7 +35,7 @@ internal class SpatialDecoder(val model: TypingModel) {
      * half over the bar, dearer the higher it lands (Labs › Keyboard › Letters over the space bar as spaces). */
     class Tap(val cost: DoubleArray, val choices: IntArray, val belowLetters: Boolean, val missedSpaceCost: Double,
               val spaceCost: Double = Double.POSITIVE_INFINITY, val barCost: Double = Double.POSITIVE_INFINITY)
-    data class Reading(val text: String, val cost: Double, val frequency: Int)
+    data class Reading(val text: String, val cost: Double, val frequency: Int, val comparable: Double = cost)
     data class Decision(val replace: String?, val readings: List<Reading>)
     // Google Books English has richer word pairs; these are the shared iOS R1 weights.
     private val lmWeight = if (model.language == "en") 1.5 else 1.25
@@ -239,10 +239,12 @@ internal class SpatialDecoder(val model: TypingModel) {
         if (!cost.isFinite()) return none
         val readings = ArrayList<Reading>()
         // iOS applies the language score only to the five best spatial readings.
-        for ((w, spatial) in search(taps, 0, taps.size, 1, swears, previous).sortedWith(spatialOrder).take(5)) if (w != literal)
-            readings.add(Reading(model.text(w), spatial + lmWeight * model.languageCost(previous, w), model.frequencyCost(w)))
+        for ((w, spatial) in search(taps, 0, taps.size, 1, swears, previous).sortedWith(spatialOrder).take(5)) if (w != literal) {
+            val wordLm = model.languageCost(previous, w)
+            readings.add(Reading(model.text(w), spatial + lmWeight * wordLm, model.frequencyCost(w), spatial + CROSS_LM_WEIGHT * wordLm))
+        }
         if (personal != null) for ((w, spatial) in search(taps, 0, taps.size, 1, swears, previous, personal).sortedWith(spatialOrder).take(3))
-            if (w != yours) readings.add(Reading(personal.text(w), spatial + lmWeight * USER_WORD_COST, (USER_WORD_COST * 8).toInt()))
+            if (w != yours) readings.add(Reading(personal.text(w), spatial + lmWeight * USER_WORD_COST, (USER_WORD_COST * 8).toInt(), spatial + CROSS_LM_WEIGHT * USER_WORD_COST))
         if (taps.size >= 3) {
             fun alone(f: Found) = model.length(f.word) > 1 || model.frequencyCost(f.word) < 56
             fun half(a: Int, b: Int, prev: Int) = search(taps, a, b, 0, swears, prev).sortedWith(spatialOrder)
@@ -262,7 +264,7 @@ internal class SpatialDecoder(val model: TypingModel) {
                     if (model.neverSuggest.blocksFollowing(r.word, swears, l.word)) continue
                     val lm = model.languageCost(previous, l.word) + model.languageCost(l.word, r.word)
                     readings.add(Reading(model.text(l.word) + " " + model.text(r.word), l.cost + r.cost + extra + lmWeight * lm,
-                        model.frequencyCost(l.word) + model.frequencyCost(r.word)))
+                        model.frequencyCost(l.word) + model.frequencyCost(r.word), l.cost + r.cost + extra + CROSS_LM_WEIGHT * lm))
                 }
             }
             for (k in 1 until taps.size) {
@@ -324,8 +326,10 @@ internal class SpatialDecoder(val model: TypingModel) {
             if (set.size != size) continue
             for ((w, spatial) in search(set, 0, size, 0, swears, previous).sortedWith(spatialOrder).take(3)) {
                 if (model.neverSuggest.blocksFollowing(w, swears, previous)) continue
-                val cost = spatial + lmWeight * model.languageCost(previous, w) + ShiftedHand.COST
-                if (best == null || cost < best.cost) best = Reading(model.text(w), cost, model.frequencyCost(w))
+                val wordLm = model.languageCost(previous, w)
+                val cost = spatial + lmWeight * wordLm + ShiftedHand.COST
+                val candidate = Reading(model.text(w), cost, model.frequencyCost(w), spatial + CROSS_LM_WEIGHT * wordLm + ShiftedHand.COST)
+                best = listOfNotNull(best, candidate).minBy { it.cost }
             }
         }
         return best
@@ -576,7 +580,25 @@ internal class SpatialDecoder(val model: TypingModel) {
     }
 
     private fun key(last: Int, count: Int) = (last.toLong() shl 8) or count.toLong()
+    fun literalComparable(typed: String, taps: List<Tap>, previous: Int): Double {
+        if (typed.isEmpty() || typed.any { model.code(it) == 0 || it == '\'' }) return Double.POSITIVE_INFINITY
+        val literal = model.index(typed)
+        val yours = personal?.index(typed) ?: -1
+        var lm = if (literal >= 0) {
+            model.languageCost(previous, literal)
+        } else {
+            model.validCost(typed) ?: if (model.known(typed)) 15.0 else 22.0
+        }
+        if (yours >= 0) lm = minOf(lm, USER_WORD_COST)
+        var cost = CROSS_LM_WEIGHT * lm
+        if (taps.size == typed.length) {
+            for (i in taps.indices) cost += taps[i].cost[model.code(typed[i])]
+        }
+        return cost
+    }
+
     companion object {
+        const val CROSS_LM_WEIGHT = 1.25
         private val spatialOrder = compareBy<Found> { it.cost }.thenBy { it.word }
         const val EDIT_COST = 7.0
         const val MAX_TAP_COST = 9.0

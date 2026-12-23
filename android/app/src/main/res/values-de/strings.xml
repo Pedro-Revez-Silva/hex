@@ -320,6 +320,12 @@
     <string name="recent_languages_first_detail">Listet die Sprachen, die du zuletzt im Hex-Menü gewählt hast, zuerst, nach Automatisch</string>
     <string name="silent_keys">Lautlose Tasten</string>
     <string name="silent_keys_detail">Die Tasten klicken nicht. Haptik und Diktiertöne bleiben</string>
+    <string name="multilingual_typing">Mehrsprachiges Tippen</string>
+    <string name="multilingual_typing_detail">Nutzt bis zu drei Tipp-Wörterbücher gleichzeitig auf einem Tastaturlayout. Hex erkennt die Sprache anhand der Wörter im aktuellen Absatz und setzt nach einer Leerzeile zurück.</string>
+    <string name="typing_languages">Tippsprachen</string>
+    <string name="typing_languages_detail">Wähle bis zu %1$d Sprachen aus, in denen du ohne Umschalten tippen möchtest. Dein gewähltes Tastaturlayout bleibt gleich.</string>
+    <string name="adapt_keyboard_layout">Tastaturlayout anpassen</string>
+    <string name="adapt_keyboard_layout_detail">Wechselt Tastenlayout und gehaltene Akzente zwischen Wörtern passend zur erkannten Absatzsprache und kehrt nach einer Leerzeile zum Standardlayout zurück.</string>
     <string name="key_click_volume">Lautstärke des Tastenklicks</string>
     <string name="key_click_volume_detail">Spielt den Tastenklick in der eingestellten Lautstärke statt der des Telefons. Folgt den Touch-Tönen</string>
     <string name="key_click_volume_percent">%1$d%%</string>
